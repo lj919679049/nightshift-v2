@@ -1,0 +1,62 @@
+{
+  "version": 2,
+  "selected": 6,
+  "cars": [
+    {
+      "model": 0,
+      "color": "#ff6225",
+      "wheels": 0,
+      "wing": 0,
+      "kit": 0
+    },
+    {
+      "model": 1,
+      "color": "#dfe8f2",
+      "wheels": 0,
+      "wing": 0,
+      "kit": 0
+    },
+    {
+      "model": 2,
+      "color": "#7638bf",
+      "wheels": 0,
+      "wing": 0,
+      "kit": 0
+    },
+    {
+      "model": 3,
+      "color": "#f5c434",
+      "wheels": 0,
+      "wing": 0,
+      "kit": 0
+    },
+    {
+      "model": 4,
+      "color": "#6f9263",
+      "wheels": 0,
+      "wing": 0,
+      "kit": 0
+    },
+    {
+      "model": 5,
+      "color": "#dd163c",
+      "wheels": 0,
+      "wing": 0,
+      "kit": 0
+    },
+    {
+      "model": 6,
+      "color": "#1fd8c5",
+      "wheels": 2,
+      "wing": 0,
+      "kit": 0
+    }
+  ],
+  "stage": 0,
+  "tiles": {
+    "0": 0,
+    "2": 1,
+    "4": 1,
+    "6": 1
+  }
+}
