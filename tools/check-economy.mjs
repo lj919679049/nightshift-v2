@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import {colors, defaultCar, fleet, quote} from '../src/economy.js'
 import {stages} from '../src/stages.js'
 import {fresh, validate, read, write, starter, ledger, localDay, claim, unlocked,
-  ticketKey, due, rent, award, transact} from '../src/blueprint.js'
+  ticketKey, due, rent, endLease, award, transact} from '../src/blueprint.js'
 
 const storage=new Map()
 globalThis.localStorage={
@@ -54,6 +54,7 @@ await check('7 车型 × 9 车色 × 27 选装组合的明细、余额和首日�
           assert.equal(p.coins,200-total)
         }
         assert(award(p,c,token,0,win(0)))
+        assert.equal(due(p,c),0)
         assert(p.coins>=due(p,pixel),'首关结算后应能租用入门车')
       }
   }
@@ -96,6 +97,37 @@ await check('逐关解锁、凭证归属、首通奖励、漂移上限、最快�
     assert(!last.record && last.drift===1)
     assert.deepEqual(p.records[id],{wins:3,coins:goal+2,time:replay.elapsed})
   }
+})
+
+await check('租金和选装只付一次，跨关、重玩和换回原配置均不扣费，主动结束后才重新收费',()=>{
+  const p=newDay(),car={...pixel,wheels:1,wing:2,kit:2,color:colors[0]}
+  const cost=quote(car).total
+  let balance=200-cost
+  const original=rent(p,car,0)
+  for(const id of [0,1,2,3,0]){
+    const token=rent(p,{...car},id)
+    assert.equal(p.coins,balance)
+    const reward=award(p,car,token,id,win(id))
+    balance+=reward.total
+    assert.equal(p.coins,balance)
+    assert.equal(award(p,car,token,id,win(id)),null)
+  }
+  const other=rent(p,pixel,0)
+  balance-=quote(pixel).total
+  const current=rent(p,car,2)
+  assert.equal(p.coins,balance)
+  assert(!endLease(p,car,original))
+  assert(!endLease(p,car,other))
+  assert(endLease(p,car,current))
+  assert.equal(p.coins,balance)
+  assert.equal(due(p,car),cost)
+  assert.equal(rent(p,pixel,0),other)
+  assert.notEqual(rent(p,car,3),current)
+  assert(!endLease(p,car,current))
+  assert.equal(award(p,car,current,3,win(3)),null)
+  assert.equal(due(p,car),0)
+  assert.equal(p.coins,balance-cost)
+  assert.deepEqual(p.records.map(r=>r.wins),[2,1,1,1])
 })
 
 await check('关卡下标越界不收费',()=>{

@@ -57,8 +57,9 @@ async function run(browser) {
   const frame=n=>page.evaluate(n=>window.tick(n),n)
   const menu=id=>wait(id=>!document.querySelector('#overlay').hidden &&
     document.querySelector('#overlay .'+id)!==null,id)
-  const start=async()=>{
+  const paidStart=async()=>{
     const before=await profile()
+    assert.deepEqual(before.leases,{})
     await click('start','#dock')
     await menu('charge')
     assert.deepEqual(await profile(),before,'A quote must not spend any coins')
@@ -67,7 +68,19 @@ async function run(browser) {
     const paid=await profile()
     assert.equal(paid.coins,before.coins-rent)
     assert.equal(Object.keys(paid.leases).length,1)
+    assert(Object.values(paid.leases)[0].token)
+    assert.deepEqual(paid.records,before.records)
     return paid
+  }
+  async function continueRental(before,id,fromResults=false) {
+    if(fromResults)await click('nextStage','#overlay')
+    else await click('start','#dock')
+    // Next-stage transitions keep data-view="drive", so also wait for
+    // the old results screen to close and the new stage to reach its start.
+    await wait(()=>document.body.dataset.view==='drive' &&
+      document.querySelector('#overlay').hidden && window.readDrive().elapsed===0 && !window.readDrive().result)
+    assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('ns2.current')).stage),id)
+    assert.deepEqual(await profile(),before,'Continuing a rental must never trigger a second charge')
   }
   async function race(follow) {
     let dir='',s=await frame(1)
@@ -102,7 +115,11 @@ async function run(browser) {
     const saved=await profile()
     assert.equal(saved.coins,paid.coins+total)
     assert.equal(saved.records[id].wins,first?1:2)
-    assert.equal(Object.keys(saved.leases).length,0)
+    const [key]=Object.keys(paid.leases)
+    assert.deepEqual(Object.keys(saved.leases),[key],'A win keeps the active rental')
+    assert.deepEqual(saved.leases[key].car,paid.leases[key].car)
+    assert(saved.leases[key].token)
+    assert.notEqual(saved.leases[key].token,paid.leases[key].token,'Retire the settled run token')
     await frame(3)
     assert.deepEqual(await profile(),saved,'Result screen must not settle the lease twice')
     console.log('PASS',first?'First clear':'Replay','stage',id+1,s.elapsed.toFixed(2)+'s',s.coins+' collected','+'+total,'balance',saved.coins)
@@ -125,7 +142,7 @@ async function run(browser) {
   assert(await page.locator('#overlay').evaluate(el=>el.hidden),'Locked stages cannot be rented')
   await click('level:0','#dock')
   await click('sound','#header')
-  const paid=await start()
+  const paid=await paidStart()
   const missed=await race(false)
   assert.equal(missed.result,'short')
   assert.deepEqual(await profile(),paid)
@@ -137,27 +154,40 @@ async function run(browser) {
   await view('garage')
   assert.deepEqual(await profile(),paid,'Refresh must keep the same lease and daily balance')
   await click('sound','#header')
-  await click('start','#dock')
-  await view('drive')
-  assert.deepEqual(await profile(),paid,'An existing lease must start without a second charge')
+  await continueRental(paid,0)
   console.log('PASS Reload, same-day reward guard and lease reuse')
   let cleared=await verifyWin(0,paid,true)
   for(let id=1;id<=3;id++) {
-    await click('nextStage','#overlay')
-    await view('scene')
-    assert.equal(await page.evaluate(()=>JSON.parse(localStorage.getItem('ns2.current')).stage),id)
-    cleared=await verifyWin(id,await start(),true)
+    await continueRental(cleared,id,true)
+    cleared=await verifyWin(id,cleared,true)
   }
   assert.deepEqual(cleared.records.map(r=>r.wins),[1,1,1,1])
   await click('nextStage','#overlay')
   await view('scene')
+  assert.deepEqual(await profile(),cleared)
   await click('level:0','#dock')
-  const final=await verifyWin(0,await start(),false)
+  await continueRental(cleared,0)
+  const final=await verifyWin(0,cleared,false)
   await page.reload({waitUntil:'domcontentloaded'})
   await view('garage')
   assert.deepEqual(await profile(),final)
-  assert.deepEqual(errors,[])
   console.log('PASS All four records persist. No duplicate daily or first-clear credit.')
+  await click('wallet','#header')
+  await menu('wallet')
+  await click('end:0','#overlay')
+  assert.deepEqual(await profile(),final,'Opening the end-rental prompt must not settle it')
+  await click('confirmEnd','#overlay')
+  await wait(()=>document.body.dataset.view==='garage' && document.querySelector('#overlay').hidden)
+  const ended=await profile()
+  assert.deepEqual(ended.leases,{})
+  assert.equal(ended.coins,final.coins)
+  assert.deepEqual(ended.records,final.records)
+  const again=await paidStart()
+  assert.deepEqual(Object.keys(again.leases),Object.keys(final.leases))
+  assert.notEqual(Object.values(again.leases)[0].token,Object.values(final.leases)[0].token)
+  assert.equal(again.coins,final.coins-rent)
+  assert.deepEqual(errors,[])
+  console.log('PASS One payment covers all four stages and replay. New fee only after ending the rental, balance',again.coins)
 }
 
 ;(async()=>{

@@ -71,15 +71,22 @@ export function claim(p,day=localDay()){
   p.coins+=200;p.day=day
   return 200
 }
+const newToken=()=>Date.now().toString(36)+'-'+Math.random().toString(36).slice(2)
 export function rent(p,c,id){
   if(!unlocked(p,id))throw Error('请先通过前一关')
   const car=carSpec(c),key=ticketKey(car),cost=due(p,car)
   if(cost>p.coins)throw Error('余额不足，试试已租配置或更便宜的车')
   if(cost){
     p.coins-=cost
-    p.leases[key]={car,token:Date.now().toString(36)+'-'+Math.random().toString(36).slice(2)}
+    p.leases[key]={car,token:newToken()}
   }
   return p.leases[key].token
+}
+export function endLease(p,car,token){
+  const key=ticketKey(car)
+  if(!token||p.leases[key]?.token!==token)return false
+  delete p.leases[key]
+  return true
 }
 export function award(p,car,token,id,s){
   const key=ticketKey(car),track=stages[id],old=p.records[id]
@@ -90,7 +97,8 @@ export function award(p,car,token,id,s){
   const total=track.prize+bonus+s.coins+drift
   p.coins+=total
   p.records[id]={time:Math.min(old?.time??Infinity,s.elapsed),coins:Math.max(old?.coins||0,s.coins),wins:(old?.wins||0)+1}
-  delete p.leases[key]
+  // Retire the result ticket without ending the paid rental.
+  p.leases[key].token=newToken()
   return {total,bonus,drift,record:!old||s.elapsed<old.time}
 }
 // Serialize writes from multiple tabs where Web Locks are available.

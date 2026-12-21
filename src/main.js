@@ -4,7 +4,7 @@ import {createCockpit} from './cockpit.js'
 import {createHUD} from './hud.js'
 import {fleet,colors,order,defaultCar} from './economy.js'
 import {stages} from './stages.js'
-import {read,write,validate,fresh,localDay,claim,ledger,rent,award,due,unlocked,transact,ticketKey} from './blueprint.js'
+import {read,write,validate,fresh,localDay,claim,ledger,rent,endLease,award,due,unlocked,transact,ticketKey} from './blueprint.js'
 import {$,menu,driveScreen,popup,cameras} from './menu.js'
 
 const state={profile:ledger(),bp:read('current',fresh()),sound:true,cam:0,tool:0,slot:0,view:'garage',expand:false}
@@ -54,7 +54,10 @@ function openPage(view){
 }
 function show(type){
   clearInput()
+  if(type==='charge')$('toast').classList.remove('show')
   if(dialog==='pause'&&['map','help'].includes(type))parent='pause'
+  if(type==='wallet')state.walletLeases=Object.values(state.profile.leases)
+  if(dialog==='wallet'&&type==='end')parent='wallet'
   dialog=type
   if(type==='photo'){
     parent=''
@@ -83,10 +86,13 @@ async function change(fn){
 async function start(confirmed=false){
   state.profile=ledger()
   if(!unlocked(state.profile,stage().id)){toast('先通过上一关即可解锁');return}
-  if(due(state.profile,config())&&!confirmed){show('charge');return}
+  if(due(state.profile,config())&&!confirmed){
+    if(moving())openPage('scene')
+    show('charge');return
+  }
   drive.setAudio(state.sound)
   token=await change(p=>{
-    if(due(p,config())&&!confirmed)throw Error('此租约已结算，请重新确认')
+    if(due(p,config())&&!confirmed)throw Error('本次体验已结束，请重新确认')
     return rent(p,config(),stage().id)
   })
   save();openPage('drive')
@@ -112,10 +118,24 @@ async function action(str){
     case 'view':openPage(a);return
     case 'start':case 'reset':await start();return
     case 'confirm':if(dialog==='charge')await start(true);return
-    case 'nextStage':bp.stage=Math.min(bp.stage+1,3);save();openPage('scene');return
+    case 'nextStage':
+      if(bp.stage===stages.length-1||!unlocked(ledger(),bp.stage+1)){openPage('scene');return}
+      bp.stage++;await start();return
     case 'wallet':state.profile=ledger();show(id);return
+    case 'end':
+      if(dialog!=='wallet')return
+      state.ending=state.walletLeases[k]
+      if(state.ending)show('end')
+      return
+    case 'confirmEnd':{
+      if(dialog!=='end'||!state.ending)return
+      const {car,token:ref}=state.ending
+      const done=await change(p=>endLease(p,car,ref))
+      state.ending=null
+      openPage('garage');toast(done?'本次体验已结束':'租约已更新，请重新确认');return
+    }
     case 'resume':{
-      const lease=Object.values(state.profile.leases)[k]
+      const lease=state.walletLeases[k]
       if(!lease)return
       const c=lease.car;bp.cars[c.model]={...c};bp.selected=c.model
       if(!unlocked(state.profile,bp.stage))bp.stage=0
@@ -290,8 +310,9 @@ function sync(){
   if(busy)return
   state.profile=ledger()
   if(moving()){
-    if(!drive.state.result&&state.profile.leases[ticketKey(config())]?.token!==token){
-      openPage('garage');toast('此租约已在另一页面结算')
+    const lease=state.profile.leases[ticketKey(config())]
+    if(!drive.state.result&&lease?.token!==token){
+      openPage('garage');toast(lease?'本局已在另一页面结算':'另一页面已结束本次体验')
     }
     return
   }

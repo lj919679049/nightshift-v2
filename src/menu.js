@@ -111,23 +111,40 @@ function charge(s){
   return '<div class="eyebrow">0'+(t.id+1)+' / '+t.name+'</div><h2>确认租车</h2>'+
     '<div class="receipt">'+line(name(s)+' 租金',q.rent)+(q.paint?line(paintNames[colors.indexOf(car.color)]+' 车漆','+'+q.paint):'')+details+
     line('合计',price(cost))+line('当前余额',s.profile.coins)+'</div>'+
-    '<p>此配置可用至通关一次。失败或中途退出，可免费重试。'+t.limit+' 秒内抵达终点并收集 '+t.goal+' 枚金币。</p>'+
+    '<p>租金和选装费只付一次，同一配置可连续闯关、重玩，直到在金币钱包里结束体验。</p><p>'+t.limit+' 秒内抵达终点并收集 '+t.goal+' 枚金币。</p>'+
     (lack>0?'<p class="warn">还差 '+lack+' 金币</p>'+b('wallet','查看已租车辆','pill on confirm'):
     b('confirm','支付 '+cost+' 并出发 '+i('arrow',20),'pill on confirm'))
 }
+function leaseName(car){
+  const options=parts.filter(([key])=>car[key]).map(([key,,names])=>names[car[key]])
+  return '<span class="lease-name">'+fleet[car.model].name+' · '+paintNames[colors.indexOf(car.color)]+
+    '<small>'+(options.join(' / ')||'原厂套件')+'</small></span>'
+}
 function wallet(s){
   const p=s.profile
-  const leases=Object.values(p.leases).map(({car},k)=>b('resume:'+k,'<span>'+fleet[car.model].name+' · '+paintNames[colors.indexOf(car.color)]+'</span> 使用 '+i('next',15),'lease')).join('')
+  const leases=s.walletLeases.map(({car},k)=>'<div class="lease-row">'+
+    b('resume:'+k,leaseName(car)+'使用 '+i('next',15),'lease')+
+    b('end:'+k,'结束体验','end-lease')+'</div>').join('')
   return '<div class="eyebrow">MY GARAGE</div><h2>金币与租约</h2><div class="receipt">'+line('余额',price(p.coins))+line('每日 200 金币',p.day>=localDay()?'今日已领':b('claim','领取','text'))+'</div>'+
-    '<p>通关可获得关卡奖励、沿途金币、漂移奖励。每关首次通关有额外奖金。</p><h3>有效租约</h3>'+(leases?'<div class="choices">'+leases+'</div>':'<p>暂无租约。入门车 PIXEL 每次 25 金币。</p>')
+    '<p>通关可获得关卡奖励、沿途金币和漂移奖励。每关首次通关有额外奖金。</p><h3>有效租约</h3>'+
+    (leases?'<p>同一配置只付一次，换关、重玩和刷新均不扣费。</p>'+leases:'<p>暂无租约。入门车 PIXEL 每次 25 金币。</p>')
+}
+function endPrompt(s){
+  const car=s.ending.car
+  const low=s.walletLeases.length===1&&s.profile.coins<Math.min(...fleet.map(f=>f.price))
+  return '<div class="eyebrow">MY GARAGE</div><h2>结束本次体验？</h2>'+
+    '<div class="receipt">'+leaseName(car)+line('下次租用',price(quote(car).total))+'</div>'+
+    '<p>剩余金币和通关记录会保留。再次使用这套配置需重新付费。</p>'+
+    (low?'<p class="warn">余额不足以再租一辆车。建议先继续闯关赚取金币。</p>':'')+
+    '<div class="choices">'+b('close','保留租约')+b('confirmEnd','确认结束')+'</div>'
 }
 function results(s,d){
   const a=s.award,t=stages[s.bp.stage],win=d.result==='win'
   const title=win?(t.id===3?'全线通关':'挑战成功'):d.result==='short'?'金币不足':'时间耗尽'
   return '<div class="eyebrow">0'+(t.id+1)+' / '+t.name+'</div><h2>'+title+'</h2><div class="receipt">'+line('用时',seconds(d.elapsed)+' / '+t.limit+' s')+line('拾取金币',d.coins+' / '+t.goal)+
     (a?line('关卡奖励',t.prize)+(a.bonus?line('首通奖金',a.bonus):'')+line('漂移奖励',a.drift)+line('本次入账',price(a.total)):'')+'</div>'+
-    '<p>'+(a?'余额 '+s.profile.coins+' 金币。'+(a.record?'刷新本关最佳时间！':''):win?'这份租约已结算。':'本次未结算金币，原租约可免费重试。'+(d.result==='short'?'跟随金币串及时变道。':'尽量少碰路障，提前转向。'))+'</p>'+
-    '<div class="choices">'+(win?b('nextStage',t.id<3?'下一关':'查看关卡纪录'):b('reset','免费重试'))+b('view:garage','返回车库')+'</div>'
+    '<p>'+(a?'余额 '+s.profile.coins+' 金币。'+(a.record?'刷新本关最佳时间！':''):win?'本局未重复发奖，请在车库查看租约。':'本次未结算金币，原租约可免费重试。'+(d.result==='short'?'跟随金币串及时变道。':'尽量少碰路障，提前转向。'))+'</p>'+
+    '<div class="choices">'+(win?b('nextStage',t.id<3?'下一关 · 免租金':'查看关卡纪录'):b('reset','免费重试'))+b('view:garage','返回车库')+'</div>'
 }
 export function popup(type,s,drive){
   const close=ib('close','close','关闭')
@@ -139,7 +156,7 @@ export function popup(type,s,drive){
   const pause='<div class="eyebrow">NIGHTSHIFT II</div><h2>暂停驾驶</h2><div class="choices">'+[
     ['close','继续驾驶'],['reset','免费重试'],['auto','触屏油门 · '+(s.profile.auto?'自动':'手动')],['cam','视角 · '+cameras[s.cam]],['sound','声音 · '+(s.sound?'开':'关')],['photo','街头摄影'],['map','关卡路线'],['help','操作说明'],['view:garage','返回车库']
   ].map(([a,t])=>b(a,t+i('next',16))).join('')+'</div>'
-  const html=type==='wallet'?wallet(s):type==='charge'?charge(s):type==='help'?help:type==='pause'?pause:type==='map'?'<canvas id="bigmap"></canvas>':results(s,drive.state)
+  const html=type==='wallet'?wallet(s):type==='end'?endPrompt(s):type==='charge'?charge(s):type==='help'?help:type==='pause'?pause:type==='map'?'<canvas id="bigmap"></canvas>':results(s,drive.state)
   $('overlay').innerHTML='<section class="popup '+type+'">'+(type==='finish'?'':close)+html+'</section>'
   $('overlay').hidden=false
 }

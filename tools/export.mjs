@@ -17,9 +17,9 @@ for(const dir of ['lib','src']){
   }
 }
 const html=read('index.html')
-  .replace('<link rel="stylesheet" href="game.css">',()=>'<style>'+read('game.css')+'</style>')
-  .replace('{"imports":{}}',()=>JSON.stringify({imports}))
-  .replace('<script type="module" src="src/main.js"></script>','<script type="module">import "ns/src/main.js"</script>')
+  .replace(/<link rel="stylesheet" href="game\.css(?:\?[^"]*)?">/,()=>'<style>'+read('game.css')+'</style>')
+  .replace(/<script type="importmap">.*?<\/script>/s,()=>'<script type="importmap">'+JSON.stringify({imports})+'</script>')
+  .replace(/<script type="module" src="src\/main\.js(?:\?[^"]*)?"><\/script>/,'<script type="module">import "ns/src/main.js"</script>')
   .replace('</head>',()=>'<!--\n'+read('lib/LICENSE')+'-->\n</head>')
 fs.writeFileSync('NIGHTSHIFT-V2-逐光竞速.html',html)
 console.log(Object.keys(imports).length+' modules, '+Buffer.byteLength(html)+' bytes')
